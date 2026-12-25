@@ -16,8 +16,6 @@ on:
     types: [completed]
   pull_request_review:
     types: [submitted, dismissed]
-  # Fork review events receive a read-only token and are skipped below. Poll
-  # from the default branch so CodeRabbit can still promote external PRs.
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -51,7 +49,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Evaluate intake, CI, and CodeRabbit gates
+      - name: Evaluate intake and CI gates
         run: node scripts/pr-readiness.mjs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

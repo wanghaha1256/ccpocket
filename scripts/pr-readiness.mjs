@@ -11,7 +11,6 @@ const MANAGED_LABELS = [
   'size:XL',
   'status:needs-author',
   'status:needs-split',
-  'review:coderabbit',
   'ready-for-maintainer-review',
   'risk:high',
 ];
@@ -29,13 +28,9 @@ const LABELS = {
     color: 'b60205',
     description: 'PR must be split into smaller independent changes',
   },
-  'review:coderabbit': {
-    color: '5319e7',
-    description: 'PR passed intake and is ready for CodeRabbit review',
-  },
   'ready-for-maintainer-review': {
     color: '0e8a16',
-    description: 'Intake, CI, and CodeRabbit review are complete',
+    description: 'Intake and CI are complete',
   },
   'review:override': {
     color: '006b75',
@@ -46,8 +41,6 @@ const LABELS = {
     description: 'Touches a security, protocol, process, or release boundary',
   },
 };
-
-const CODERABBIT_REVIEWERS = new Set(['coderabbitai[bot]', 'coderabbitai']);
 
 const REQUIRED_SECTIONS = [
   'Summary',
@@ -68,7 +61,6 @@ const GENERATED_UI_PATHS = [
 ];
 
 const REVIEW_POLICY_PATHS = [
-  /^\.coderabbit\.ya?ml$/,
   /^\.github\/PULL_REQUEST_TEMPLATE\.md$/,
   /^\.github\/workflows\//,
   /^scripts\/pr-readiness(?:\.test)?\.mjs$/,
@@ -308,7 +300,7 @@ export function evaluateIntake({ body, files, fileCount, draft = false }) {
   }
 
   if (draft) {
-    warnings.push('Draft PRs are not sent to CodeRabbit or maintainers.');
+    warnings.push('Draft PRs are not sent to maintainers.');
   }
   if (large) {
     warnings.push('This is a large PR; maintainers may still request further splitting.');
@@ -402,30 +394,6 @@ async function syncLabels(repo, number, currentLabels, desiredLabels) {
   }
 }
 
-function latestReviewFor(reviews, predicate) {
-  return reviews
-    .filter(predicate)
-    .sort((left, right) =>
-      String(right.submitted_at ?? '').localeCompare(String(left.submitted_at ?? '')),
-    )[0];
-}
-
-function codeRabbitGate(reviews, headSha) {
-  const review = latestReviewFor(reviews, (item) =>
-    CODERABBIT_REVIEWERS.has(String(item.user?.login ?? '').toLowerCase()),
-  );
-  if (!review || review.commit_id !== headSha) {
-    return { state: 'pending', detail: 'Waiting for CodeRabbit review on the latest commit.' };
-  }
-  if (review.state === 'APPROVED') {
-    return { state: 'success', detail: 'CodeRabbit approved the latest commit.' };
-  }
-  if (review.state === 'CHANGES_REQUESTED') {
-    return { state: 'failure', detail: 'Resolve CodeRabbit change requests.' };
-  }
-  return { state: 'pending', detail: `CodeRabbit review state: ${review.state}.` };
-}
-
 async function ciGate(repo, mergeCommitSha) {
   if (!mergeCommitSha) {
     return { state: 'failure', detail: 'The PR has no testable merge commit.' };
@@ -462,11 +430,10 @@ function gateIcon(state) {
   return '⏳';
 }
 
-function readinessComment({ intake, ci, coderabbit, draft, override, fileCount }) {
+function readinessComment({ intake, ci, draft, override, fileCount }) {
   const intakeState = intake.errors.length === 0 ? 'success' : 'failure';
   const actionItems = [...intake.errors];
   if (ci.state === 'failure') actionItems.push(ci.detail);
-  if (coderabbit.state === 'failure') actionItems.push(coderabbit.detail);
 
   const lines = [
     '<!-- ccpocket-pr-readiness -->',
@@ -476,7 +443,6 @@ function readinessComment({ intake, ci, coderabbit, draft, override, fileCount }
     '| --- | --- |',
     `| Intake (${fileCount} files) | ${gateIcon(intakeState)} ${intakeState} |`,
     `| CI | ${gateIcon(ci.state)} ${ci.detail} |`,
-    `| CodeRabbit | ${gateIcon(coderabbit.state)} ${coderabbit.detail} |`,
     `| Draft | ${draft ? '⏳ Draft' : '✅ Ready'} |`,
   ];
 
@@ -603,24 +569,16 @@ async function evaluatePullRequest({ repo, number, maintainer }) {
   const ci = reviewEligible
     ? await ciGate(repo, pr.merge_commit_sha)
     : { state: 'pending', detail: 'Waiting for intake readiness.' };
-  const coderabbit = reviewEligible
-    ? codeRabbitGate(reviews, pr.head.sha)
-    : { state: 'pending', detail: 'Waiting for intake readiness.' };
   const ready =
-    !pr.draft &&
-    (override ||
-      (intakePassed && ci.state === 'success' && coderabbit.state === 'success'));
+    !pr.draft && (override || (intakePassed && ci.state === 'success'));
 
   const desiredLabels = [intake.size];
   if (intake.highRisk) desiredLabels.push('risk:high');
-  if (reviewEligible) desiredLabels.push('review:coderabbit');
   if (ready) desiredLabels.push('ready-for-maintainer-review');
   if (
     !pr.draft &&
     !override &&
-    ((!intake.oversized && intake.errors.length > 0) ||
-      ci.state === 'failure' ||
-      coderabbit.state === 'failure')
+    ((!intake.oversized && intake.errors.length > 0) || ci.state === 'failure')
   ) {
     desiredLabels.push('status:needs-author');
   }
@@ -630,7 +588,6 @@ async function evaluatePullRequest({ repo, number, maintainer }) {
   const comment = readinessComment({
     intake,
     ci,
-    coderabbit,
     draft: pr.draft,
     override,
     fileCount: pr.changed_files,
@@ -638,17 +595,13 @@ async function evaluatePullRequest({ repo, number, maintainer }) {
   await upsertReadinessComment(repo, number, comment);
 
   let statusState = 'pending';
-  let statusDescription = 'Waiting for CI and CodeRabbit approval';
+  let statusDescription = 'Waiting for CI';
   if (ready) {
     statusState = 'success';
     statusDescription = override
       ? 'Ready by maintainer override'
       : 'Ready for maintainer review';
-  } else if (
-    intake.errors.length > 0 ||
-    ci.state === 'failure' ||
-    coderabbit.state === 'failure'
-  ) {
+  } else if (intake.errors.length > 0 || ci.state === 'failure') {
     statusState = 'failure';
     statusDescription = intake.oversized
       ? `Split this PR: ${pr.changed_files} files exceeds the ${MAX_REVIEW_FILES}-file limit`
@@ -669,7 +622,7 @@ async function evaluatePullRequest({ repo, number, maintainer }) {
   }
 
   console.log(
-    `PR #${number}: intake=${intakePassed}, ci=${ci.state}, coderabbit=${coderabbit.state}, ready=${ready}`,
+    `PR #${number}: intake=${intakePassed}, ci=${ci.state}, ready=${ready}`,
   );
 }
 
@@ -686,17 +639,14 @@ export async function main() {
     return;
   }
 
-  // Scheduled/manual runs detect CodeRabbit review changes without relying on
-  // the read-only pull_request_review token used for external fork PRs.
   const openPullRequests = await paginate(`/repos/${repo}/pulls?state=open`);
   const reviewCandidates =
     process.env.GITHUB_EVENT_NAME === 'schedule'
       ? openPullRequests.filter((pullRequest) => {
           const labels = new Set(pullRequest.labels.map((label) => label.name));
-          const hasSizeLabel = MANAGED_LABELS.some(
+          return !MANAGED_LABELS.some(
             (label) => label.startsWith('size:') && labels.has(label),
           );
-          return labels.has('review:coderabbit') || !hasSizeLabel;
         })
       : openPullRequests;
   const failures = [];
