@@ -182,10 +182,8 @@ test('classifies generated UI files and high-risk paths', () => {
   assert.equal(isUiRelatedPath('apps/mobile/lib/router/app_router.gr.dart'), false);
   assert.equal(isUiRelatedPath('apps/mobile/lib/features/chat/chat_screen.dart'), true);
   assert.equal(isHighRiskPath('.github/workflows/release.yml'), true);
-  assert.equal(isHighRiskPath('.coderabbit.yaml'), true);
   assert.equal(isHighRiskPath('packages/bridge/src/websocket.ts'), true);
   assert.equal(isHighRiskPath('docs/architecture.md'), false);
-  assert.equal(isReviewPolicyPath('.coderabbit.yaml'), true);
   assert.equal(isReviewPolicyPath('.github/workflows/test.yml'), true);
   assert.equal(isReviewPolicyPath('scripts/pr-readiness.mjs'), true);
   assert.equal(isReviewPolicyPath('CLAUDE.md'), true);
@@ -200,7 +198,7 @@ test('classifies generated UI files and high-risk paths', () => {
 
 test('requires maintainer override for external review-policy changes', () => {
   const policyChange = {
-    files: ['.coderabbit.yaml'],
+    files: ['.github/workflows/pr-readiness.yml'],
     author: 'external-contributor',
     maintainer: 'K9i-0',
   };

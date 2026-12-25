@@ -1,6 +1,6 @@
 ---
 name: triage
-description: "GitHub Issue・PRを低トークンでトリアージし、要望、実現難易度、重複、リスク、対応判断をレポートする。Issue/PR番号、トリアージ、優先度、対応判断、PRレビュー準備判定を依頼されたときに使用する。PRはReadiness、CI、CodeRabbitを先に確認し、未通過ならdiffを読まず終了する。"
+description: "GitHub Issue・PRを低トークンでトリアージし、要望、実現難易度、重複、リスク、対応判断をレポートする。Issue/PR番号、トリアージ、優先度、対応判断、PRレビュー準備判定を依頼されたときに使用する。PRはReadinessとCIを先に確認し、未通過ならdiffを読まず終了する。"
 ---
 
 # Issue / PR Triage
@@ -10,14 +10,14 @@ description: "GitHub Issue・PRを低トークンでトリアージし、要望�
 ```text
 /triage 42
 /triage #8
-/triage #8 --force  # CodeRabbit障害や緊急時のメンテナ例外
+/triage #8 --force  # 緊急時のメンテナ例外
 ```
 
 ## 原則
 
 - PRでは必ずReadiness判定を最初に行う。
 - ReadyでないPRのdiff、全コメント、コードベースを読まない。
-- CodeRabbitの指摘を再レビューせず、製品判断・設計・高リスク箇所に集中する。
+- 製品判断・設計・高リスク箇所に集中する。
 - サブエージェントはMedium/High以上で独立した調査面がある場合だけ使う。
 - `--force`時は、バイパスした条件と理由をレポートする。
 - コメント投稿、ラベル変更、クローズなどのGitHub更新は、ユーザーが依頼した場合だけ行う。
@@ -46,7 +46,7 @@ Issueなら「Issueフロー」、PRなら「PRフロー」へ進む。
    - 51〜150: 関連Issue / Prompt Requestと分割不能理由を必須とする
    - 150超: `NOT READY`。Size以外のgateは判定せず、分割依頼とクローズだけを推奨して、ここで終了する
 2. **Draft**: Draftなら`NOT READY`
-3. **レビュー基盤**: 外部PRが`.coderabbit.yaml`、`.github/workflows/**`、PRテンプレート、PR Readiness checker、エージェント指示・設定を変更する場合、メンテナの`review:override`がなければ`NOT READY`
+3. **レビュー基盤**: 外部PRが`.github/workflows/**`、PRテンプレート、PR Readiness checker、エージェント指示・設定を変更する場合、メンテナの`review:override`がなければ`NOT READY`
 4. **PR本文**: テンプレートの必須欄とAuthor Checklistを確認する
 5. **UI証拠**
    - visible UI変更: Before / Afterとdevice/platformを必須とする
@@ -54,8 +54,7 @@ Issueなら「Issueフロー」、PRなら「PRフロー」へ進む。
    - mobile UI領域の非表示変更: スクリーンショット不要理由を必須とする
 6. **PR Readiness status**: 最新head commitで成功していることを確認する
 7. **CI**: `Test` workflowが成功していることを確認する
-8. **CodeRabbit**: 最新head commitがApprove済みで、未解決のRequest Changesがないことを確認する
-9. **Ready label**: `ready-for-maintainer-review`が付いていることを確認する
+8. **Ready label**: `ready-for-maintainer-review`が付いていることを確認する
 
 必要ならレビュー状態だけを小さく取得する。本文は取得しない。
 
@@ -68,7 +67,7 @@ gh api "repos/{owner}/{repo}/pulls/<number>/reviews?per_page=100" --paginate \
 
 いずれかが未通過なら、次の短い形式で終了する。diff取得、既存コード調査、サブエージェント起動を禁止する。
 
-150ファイル超では次の最小形式を使う。投稿者へCI、CodeRabbit、テンプレート、Ready labelの対応を同時に求めない。Ready labelは自動化が付けるため、投稿者に手動付与を求めない。
+150ファイル超では次の最小形式を使う。投稿者へCIやテンプレートの対応を同時に求めない。Ready labelは自動化が付けるため、投稿者に手動付与を求めない。
 
 ```markdown
 ## PR Readiness: NOT READY — #<number> <title>
@@ -88,7 +87,6 @@ Size gateで終了し、他のgateとdiffは確認していません。
 | Template | [status] |
 | UI evidence | [status] |
 | CI | [status] |
-| CodeRabbit | [status] |
 
 ### 投稿者に必要な対応
 - [不足項目だけを列挙]
@@ -100,7 +98,7 @@ Size gateで終了し、他のgateとdiffは確認していません。
 
 ### Phase 2: Risk map
 
-ReadyなPRだけ、変更ファイル名とCodeRabbitのwalkthrough・指摘要約を確認する。
+ReadyなPRだけ、変更ファイル名と既存のレビュー指摘を確認する。
 
 ```bash
 gh pr view <number> --json files --jq '.files[] | {path, additions, deletions}'
@@ -111,14 +109,14 @@ gh pr view <number> --json comments,reviews --jq '{comments, reviews}'
 
 | リスク | 例 | 深掘り方針 |
 | --- | --- | --- |
-| Low | docs、単純UI、既存パターン | CodeRabbitとの差分だけ確認 |
+| Low | docs、単純UI、既存パターン | 変更箇所に絞って確認 |
 | Medium | 複数モジュール、状態管理、API拡張 | 関連patchとテストを確認 |
 | High | 認証、filesystem、process、protocol、Functions | 境界と失敗経路を詳細確認 |
 | Very High | release/signing、権限モデル、アーキテクチャ | メンテナ判断を優先し広く確認 |
 
 常に高リスクとして扱うパス:
 
-- Phase 1の「レビュー基盤」に該当する全パス（`.coderabbit.yaml`、PRテンプレート、PR Readiness checker、エージェント指示・設定）
+- Phase 1の「レビュー基盤」に該当する全パス（PRテンプレート、PR Readiness checker、エージェント指示・設定）
 - `.github/workflows/**`
 - `packages/bridge/src/websocket.ts`
 - `packages/bridge/src/*process.ts`
@@ -142,7 +140,7 @@ gh pr diff <number>
 
 - 変更の目的と実装が一致しているか
 - 既存機能との重複がないか
-- CodeRabbitが扱いにくい製品判断・UX・保守負荷
+- 製品判断・UX・保守負荷
 - テストが意図と失敗経路を担保しているか
 - Bridge + Flutter間のプロトコル互換性
 - 認証、許可ディレクトリ、path traversal、process cleanup、secret
@@ -156,7 +154,7 @@ Medium/High以上でBridgeとFlutterなど独立した調査面がある場合�
 ## Triage Report: #<number> <title>
 
 ### Review Readiness: READY / FORCED
-[CI、CodeRabbit、UI証拠、override理由]
+[CI、UI証拠、override理由]
 
 ### 概要・種別・プラットフォーム
 [1〜3文]
@@ -170,7 +168,7 @@ Medium/High以上でBridgeとFlutterなど独立した調査面がある場合�
 [結果]
 
 ### 主な確認結果
-- [CodeRabbitと重複しない重要事項]
+- [重要事項]
 
 ### 対応判断
 | 観点 | 評価 |
